@@ -1,5 +1,5 @@
 
-name: NOVA VECTOR - Android APK Build
+name: NOVA VECTOR - Fixed Android Build
 
 on:
   workflow_dispatch:
@@ -25,8 +25,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -e
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -name sdkmanager -type f | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android SDK manager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Organize Android Project
         shell: bash
@@ -36,21 +54,20 @@ jobs:
           mkdir -p app/src/main/java/com/nova/vector
           mkdir -p app/src/main/res/values
 
-          for file in MainActivity.java EditorView.java VectorItem.java; do
-            if [ -f "$file" ]; then
-              mv "$file" app/src/main/java/com/nova/vector/
+          move_file() {
+            src="$1"
+            dest="$2"
+            if [ -f "$src" ] && [ ! -f "$dest" ]; then
+              mv "$src" "$dest"
             fi
-          done
+          }
 
-          if [ -f AndroidManifest.xml ]; then
-            mv AndroidManifest.xml app/src/main/
-          fi
+          move_file MainActivity.java app/src/main/java/com/nova/vector/MainActivity.java
+          move_file EditorView.java app/src/main/java/com/nova/vector/EditorView.java
+          move_file VectorItem.java app/src/main/java/com/nova/vector/VectorItem.java
+          move_file AndroidManifest.xml app/src/main/AndroidManifest.xml
+          move_file styles.xml app/src/main/res/values/styles.xml
 
-          if [ -f styles.xml ]; then
-            mv styles.xml app/src/main/res/values/
-          fi
-
-          # Generate the Android project configuration
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -59,6 +76,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -66,6 +84,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = 'NOVA_VECTOR'
           include ':app'
           EOF
@@ -75,8 +94,6 @@ jobs:
               id 'com.android.application' version '8.7.3' apply false
           }
           EOF
-
-          mkdir -p app
 
           cat > app/build.gradle <<'EOF'
           plugins {
@@ -97,22 +114,23 @@ jobs:
           }
           EOF
 
-          echo "Android project structure prepared."
+          echo "Project structure ready"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build NOVA VECTOR APK
+      - name: Build Debug APK
         run: gradle --no-daemon assembleDebug
 
       - name: Verify APK
         run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK"
+          ls -lh "$APK"
 
-      - name: Upload NOVA VECTOR APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-VECTOR-APK
